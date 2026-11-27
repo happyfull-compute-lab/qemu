@@ -1287,8 +1287,13 @@ static void decode_opc(CPURISCVState *env, DisasContext *ctx)
             TCGv dest = dest_gpr(ctx, rd);
             TCGv src1 = get_gpr(ctx, rs1, EXT_NONE);
             TCGv src2 = get_gpr(ctx, rs2, EXT_NONE);
+            decode_save_opc(ctx, 0);
+            translator_io_start(&ctx->base);
+            gen_update_pc(ctx, 0);
             gen_helper_npa_descend(dest, tcg_env, src1, src2);
             gen_set_gpr(ctx, rd, dest);
+            exit_tb(ctx); /* no chaining */
+            ctx->base.is_jmp = DISAS_NORETURN;
             return;
         }
 
