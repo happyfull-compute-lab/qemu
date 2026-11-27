@@ -2442,8 +2442,9 @@ void riscv_cpu_do_interrupt(CPUState *cs)
         env->stval = tval;
         env->htval = htval;
         env->htinst = tinst;
-        env->pc = (env->stvec >> 2 << 2) +
-                  ((async && (env->stvec & 3) == 1) ? cause * 4 : 0);
+        /* NPA: parent exception entry; fallback to stvec if unset */
+        env->pc = env->npa_exc ? env->npa_exc :
+                  (env->stvec ? env->stvec : env->npa_parent_pc);
         riscv_cpu_set_mode(env, PRV_S, virt);
 
         src = env->sepc;
@@ -2527,8 +2528,9 @@ void riscv_cpu_do_interrupt(CPUState *cs)
         if (nnmi_excep) {
             env->pc = env->rnmi_excpvec;
         } else {
-            env->pc = (env->mtvec >> 2 << 2) +
-                      ((async && (env->mtvec & 3) == 1) ? cause * 4 : 0);
+            /* NPA: parent exception entry; fallback mtvec */
+            env->pc = env->npa_exc ? env->npa_exc :
+                      (env->mtvec ? env->mtvec : env->npa_parent_pc);
         }
         riscv_cpu_set_mode(env, PRV_M, virt);
         src = env->mepc;
