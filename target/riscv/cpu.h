@@ -243,6 +243,16 @@ struct CPUArchState {
     int          npa_cur;        /* current domain index or -1 */
     target_ulong npa_parent_dcb;
     int          npa_in_child;
+    /* simple domain table for probe (root + children) */
+    struct {
+        target_ulong dcb;
+        target_ulong entry;
+        target_ulong edel;
+        target_ulong exc;
+        int life;
+        target_ulong saved_pc;
+    } npa_dom[8];
+    int npa_ndom;
 
     target_ulong load_res;
     target_ulong load_val;

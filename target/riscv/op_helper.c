@@ -815,6 +815,16 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
     env->npa_dcb = dcb;
     env->npa_entry = entry;
     env->npa_in_child = 1;
+    /* register slot for probe */
+    for (int i = 0; i < 8; i++) {
+        if (!env->npa_dom[i].life || env->npa_dom[i].dcb == dcb) {
+            env->npa_dom[i].dcb = dcb;
+            env->npa_dom[i].entry = entry;
+            env->npa_dom[i].life = env->npa_life;
+            env->npa_ndom++;
+            break;
+        }
+    }
     return 0;
 }
 
