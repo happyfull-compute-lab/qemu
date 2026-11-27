@@ -1279,6 +1279,19 @@ static void decode_opc(CPURISCVState *env, DisasContext *ctx)
         }
         ctx->opcode = opcode;
 
+        /* NPA DESCEND: custom-0 opcode 0x0B, funct3=0 */
+        if ((opcode & 0x7f) == 0x0b && ((opcode >> 12) & 7) == 0) {
+            int rd = (opcode >> 7) & 0x1f;
+            int rs1 = (opcode >> 15) & 0x1f;
+            int rs2 = (opcode >> 20) & 0x1f;
+            TCGv dest = dest_gpr(ctx, rd);
+            TCGv src1 = get_gpr(ctx, rs1, EXT_NONE);
+            TCGv src2 = get_gpr(ctx, rs2, EXT_NONE);
+            gen_helper_npa_descend(dest, tcg_env, src1, src2);
+            gen_set_gpr(ctx, rd, dest);
+            return;
+        }
+
         for (guint i = 0; i < ctx->decoders->len; ++i) {
             riscv_cpu_decode_fn func = g_ptr_array_index(ctx->decoders, i);
             if (func(ctx, opcode)) {

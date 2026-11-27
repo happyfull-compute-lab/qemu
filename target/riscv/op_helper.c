@@ -795,3 +795,38 @@ done:
 }
 
 #endif /* !CONFIG_USER_ONLY */
+
+/* NPA: descend / ecall=ascend — deprivileged_call (no M/S/U) */
+target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
+                                target_ulong entry)
+{
+    if (env->npa_life == 2) {
+        return (target_ulong)-2; /* ETERM */
+    }
+    if (env->npa_life == 0) {
+        /* FREE → first: parent saves resume, enter child at entry */
+        env->npa_parent_pc = env->pc;
+        env->pc = entry;
+        env->npa_life = 1;
+    } else {
+        /* LIVE → resume: parent resume already saved */
+        env->npa_parent_pc = env->pc;
+    }
+    env->npa_dcb = dcb;
+    env->npa_entry = entry;
+    env->npa_in_child = 1;
+    return 0;
+}
+
+target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason)
+{
+    /* ecall alias: ascend = return to parent exception/service path.
+     * Parent resume point is npa_parent_pc (software policy may differ). */
+    env->gpr[10] = reason;
+    env->npa_in_child = 0;
+    if (reason == 3) { /* EXIT */
+        env->npa_life = 2;
+    }
+    riscv_raise_exception(env, RISCV_EXCP_U_ECALL, GETPC());
+    return 0;
+}

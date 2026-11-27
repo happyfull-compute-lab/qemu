@@ -26,7 +26,8 @@
 
 static bool trans_ecall(DisasContext *ctx, arg_ecall *a)
 {
-    /* always generates U-level ECALL, fixed in do_interrupt handler */
+    /* NPA: ecall == ascend (semantic). Raise proper ecall by privilege
+     * so M-mode firmware (root) can implement SBI/ascend. */
     generate_exception(ctx, RISCV_EXCP_U_ECALL);
     return true;
 }

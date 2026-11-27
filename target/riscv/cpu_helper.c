@@ -2212,6 +2212,25 @@ void riscv_cpu_do_interrupt(CPUState *cs)
 {
     RISCVCPU *cpu = RISCV_CPU(cs);
     CPURISCVState *env = &cpu->env;
+
+    /* NPA domain routing (SPEC_QEMU_MAPPING): no M/S/U medeleg.
+     * ecall == ascend; sync exception -> exc or parent entry. */
+    {
+        bool npa_async = !!(cs->exception_index & RISCV_EXCP_INT_FLAG);
+        target_ulong npa_cause = cs->exception_index & RISCV_EXCP_INT_MASK;
+        if (!npa_async) {
+            if (npa_cause == RISCV_EXCP_U_ECALL ||
+                npa_cause == RISCV_EXCP_S_ECALL ||
+                npa_cause == RISCV_EXCP_M_ECALL) {
+                /* ascend: parent exception entry (impl: RISC-V vector) */
+            } else if (env->npa_edel && env->npa_exc) {
+                env->pc = env->npa_exc;
+                return;
+            }
+            /* parent exception entry: fall through */
+        }
+    }
+
     bool virt = env->virt_enabled;
     bool write_gva = false;
     bool always_storeamo = (env->excp_uw2 & RISCV_UW2_ALWAYS_STORE_AMO);

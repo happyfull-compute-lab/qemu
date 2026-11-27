@@ -232,6 +232,18 @@ struct CPUArchState {
     bool vill;
 
     target_ulong pc;
+
+    /* NPA: domain / deprivileged_call state */
+    target_ulong npa_dcb;        /* current domain DCB addr */
+    target_ulong npa_entry;      /* first entry arg (a1) */
+    target_ulong npa_edel;       /* 0=strict ascend, 1=self-exc */
+    target_ulong npa_exc;        /* local exception entry */
+    target_ulong npa_parent_pc;  /* parent resume after descend */
+    int          npa_life;       /* 0 FREE, 1 LIVE, 2 TERM */
+    int          npa_cur;        /* current domain index or -1 */
+    target_ulong npa_parent_dcb;
+    int          npa_in_child;
+
     target_ulong load_res;
     target_ulong load_val;
 
