@@ -2213,7 +2213,7 @@ void riscv_cpu_do_interrupt(CPUState *cs)
     RISCVCPU *cpu = RISCV_CPU(cs);
     CPURISCVState *env = &cpu->env;
 
-    /* NPA domain routing (SPEC_QEMU_MAPPING): no M/S/U medeleg.
+    /* NPA domain routing (NPA_RISCV_MAP): no M/S/U medeleg.
      * ecall == ascend; sync exception -> exc or parent entry. */
     {
         bool npa_async = !!(cs->exception_index & RISCV_EXCP_INT_FLAG);
@@ -2222,12 +2222,12 @@ void riscv_cpu_do_interrupt(CPUState *cs)
             if (npa_cause == RISCV_EXCP_U_ECALL ||
                 npa_cause == RISCV_EXCP_S_ECALL ||
                 npa_cause == RISCV_EXCP_M_ECALL) {
-                /* ascend: parent exception entry (impl: RISC-V vector) */
+                /* ascend → parent exception entry (impl vector) */
             } else if (env->npa_edel && env->npa_exc) {
+                /* local exc entry */
                 env->pc = env->npa_exc;
                 return;
             }
-            /* parent exception entry: fall through */
         }
     }
 
