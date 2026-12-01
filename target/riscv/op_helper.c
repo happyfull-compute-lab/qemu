@@ -816,11 +816,15 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
     env->npa_entry = entry;
     env->npa_in_child = 1;
     /* Privilege from DCB (Spec): tighter memory view → lower priv.
-     * ipa/ptb == 0 means INHERIT (same priv); nonzero means own view.
-     * Probe: DCB fields passed via npa_edel/npa_exc in cpu state
-     * (full DCB walk in later phase). Default: keep current priv. */
-    if (env->npa_edel || env->npa_exc) {
-        riscv_cpu_set_mode(env, PRV_S, false);
+     * ipa/ptb == 0 means INHERIT (same priv); nonzero means own view. */
+    {
+        int mmu_idx = cpu_mmu_index(env_cpu(env), false);
+        target_ulong ipa = cpu_ldl_mmu(env, dcb + 0x14, mmu_idx, GETPC());
+        target_ulong ptb = cpu_ldl_mmu(env, dcb + 0x18, mmu_idx, GETPC());
+        if (ipa != 0 || ptb != 0) {
+            riscv_cpu_set_mode(env, PRV_S, false);
+        }
+        /* else INHERIT: keep current priv */
     }
     env->pc = newpc;
     for (int i = 0; i < 8; i++) {
