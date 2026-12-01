@@ -1280,18 +1280,20 @@ static void decode_opc(CPURISCVState *env, DisasContext *ctx)
         ctx->opcode = opcode;
 
         /* NPA DESCEND: custom-0 opcode 0x0B, funct3=0 */
+        if ((opcode & 0x7f) == 0x0b)
+            fprintf(stderr, "NPA_DECODE_CUSTOM opc=0x%x funct3=%d\n", opcode, (opcode>>12)&7);
         if ((opcode & 0x7f) == 0x0b && ((opcode >> 12) & 7) == 0) {
             int rd = (opcode >> 7) & 0x1f;
             int rs1 = (opcode >> 15) & 0x1f;
             int rs2 = (opcode >> 20) & 0x1f;
-            TCGv dest = dest_gpr(ctx, rd);
             TCGv src1 = get_gpr(ctx, rs1, EXT_NONE);
             TCGv src2 = get_gpr(ctx, rs2, EXT_NONE);
             decode_save_opc(ctx, 0);
             translator_io_start(&ctx->base);
             gen_update_pc(ctx, 0);
-            gen_helper_npa_descend(dest, tcg_env, src1, src2);
-            gen_set_gpr(ctx, rd, dest);
+            fprintf(stderr, "NPA_GEN_HELPER\n");
+            gen_helper_npa_descend(cpu_pc, tcg_env, src1, src2);
+            if (rd != 0) { gen_set_gpr(ctx, rd, tcg_constant_tl(0)); }
             exit_tb(ctx); /* no chaining */
             ctx->base.is_jmp = DISAS_NORETURN;
             return;

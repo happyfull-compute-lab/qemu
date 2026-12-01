@@ -801,21 +801,23 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
                                 target_ulong entry)
 {
     if (env->npa_life == 2) {
-        return (target_ulong)-2; /* ETERM */
+        return env->pc; /* ETERM */
     }
+    /* deprivileged_call: save parent, enter child */
+    env->npa_parent_pc = env->pc;
+    target_ulong newpc;
     if (env->npa_life == 0) {
-        /* FREE → first: parent saves resume, enter child at entry */
-        env->npa_parent_pc = env->pc;
-        env->pc = entry;
         env->npa_life = 1;
+        newpc = entry;
     } else {
-        /* LIVE → resume: parent resume already saved */
-        env->npa_parent_pc = env->pc;
+        newpc = env->pc; /* resume */
     }
     env->npa_dcb = dcb;
     env->npa_entry = entry;
     env->npa_in_child = 1;
-    /* register slot for probe */
+    /* drop to S-mode for child domain */
+    riscv_cpu_set_mode(env, PRV_S, false);
+    env->pc = newpc;
     for (int i = 0; i < 8; i++) {
         if (!env->npa_dom[i].life || env->npa_dom[i].dcb == dcb) {
             env->npa_dom[i].dcb = dcb;
@@ -825,7 +827,7 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
             break;
         }
     }
-    return 0;
+    return newpc;
 }
 
 target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason)

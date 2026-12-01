@@ -1211,6 +1211,10 @@ static int get_physical_address(CPURISCVState *env, hwaddr *physical,
         !check_svukte_addr(env, addr)) {
         return TRANSLATE_FAIL;
     }
+    qemu_log_mask(CPU_LOG_MMU,
+        "gpa mode=%d virt=%d addr=0x%lx satp=0x%lx priv=%d\n",
+        mode, (int)virt, (unsigned long)addr, (unsigned long)env->satp,
+        (int)env->priv);
 
     /*
      * Check if we should use the background registers for the two
