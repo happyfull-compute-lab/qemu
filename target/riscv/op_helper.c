@@ -796,7 +796,7 @@ done:
 
 #endif /* !CONFIG_USER_ONLY */
 
-/* NPA: descend / ecall=ascend — deprivileged_call (no M/S/U) */
+/* NPA: descend = enter domain; ecall = ascend. Privilege from DCB. */
 target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
                                 target_ulong entry)
 {
@@ -815,8 +815,13 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
     env->npa_dcb = dcb;
     env->npa_entry = entry;
     env->npa_in_child = 1;
-    /* drop to S-mode for child domain */
-    riscv_cpu_set_mode(env, PRV_S, false);
+    /* Privilege from DCB (Spec): tighter memory view → lower priv.
+     * ipa/ptb == 0 means INHERIT (same priv); nonzero means own view.
+     * Probe: DCB fields passed via npa_edel/npa_exc in cpu state
+     * (full DCB walk in later phase). Default: keep current priv. */
+    if (env->npa_edel || env->npa_exc) {
+        riscv_cpu_set_mode(env, PRV_S, false);
+    }
     env->pc = newpc;
     for (int i = 0; i < 8; i++) {
         if (!env->npa_dom[i].life || env->npa_dom[i].dcb == dcb) {
