@@ -2226,9 +2226,12 @@ void riscv_cpu_do_interrupt(CPUState *cs)
             if (npa_cause == RISCV_EXCP_U_ECALL ||
                 npa_cause == RISCV_EXCP_S_ECALL ||
                 npa_cause == RISCV_EXCP_M_ECALL) {
-                /* ascend → parent exception entry (impl vector) */
+                /* NPA ascend(SERVICE, x): child → parent service entry.
+                 * x = call ABI (SBI eid/fid/args). Parent vector is the
+                 * M-mode path below (mtvec / later npa parent exc). */
+                env->npa_in_child = 0;
             } else if (env->npa_edel && env->npa_exc) {
-                /* local exc entry */
+                /* local exc entry (edel=1) */
                 env->pc = env->npa_exc;
                 return;
             }
@@ -2446,9 +2449,10 @@ void riscv_cpu_do_interrupt(CPUState *cs)
         env->stval = tval;
         env->htval = htval;
         env->htinst = tinst;
-        /* NPA: parent exception entry; fallback to stvec if unset */
-        env->pc = env->npa_exc ? env->npa_exc :
-                  (env->stvec ? env->stvec : env->npa_parent_pc);
+        /* Child local vector: stvec (Linux). npa_exc is only used
+         * when edel=1 short-circuit above; parent ascend uses M path. */
+        env->pc = env->stvec ? env->stvec :
+                  (env->npa_exc ? env->npa_exc : env->npa_parent_pc);
         riscv_cpu_set_mode(env, PRV_S, virt);
 
         src = env->sepc;

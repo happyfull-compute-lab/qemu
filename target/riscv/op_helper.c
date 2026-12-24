@@ -803,7 +803,7 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
     if (env->npa_life == 2) {
         return env->pc; /* ETERM */
     }
-    /* deprivileged_call: save parent, enter child */
+    /* enter child domain; parent Context resume saved as npa_parent_pc */
     env->npa_parent_pc = env->pc;
     target_ulong newpc;
     if (env->npa_life == 0) {
@@ -841,13 +841,13 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
 
 target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason)
 {
-    /* ecall alias: ascend = return to parent exception/service path.
-     * Parent resume point is npa_parent_pc (software policy may differ). */
-    env->gpr[10] = reason;
+    /* NPA ascend(reason, x): child → parent exception/service entry.
+     * reason: 0=SERVICE, 1=RESULT, 2=EXCEPTION, 3=EXIT.
+     * x is the ISA payload (SBI eid/fid/args); do not clobber a0.
+     * Exception raise is left to the caller (trans_ecall). */
     env->npa_in_child = 0;
     if (reason == 3) { /* EXIT */
         env->npa_life = 2;
     }
-    riscv_raise_exception(env, RISCV_EXCP_U_ECALL, GETPC());
     return 0;
 }
