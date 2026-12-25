@@ -821,6 +821,9 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
         int mmu_idx = cpu_mmu_index(env_cpu(env), false);
         target_ulong ipa = cpu_ldl_mmu(env, dcb + 0x14, mmu_idx, GETPC());
         target_ulong ptb = cpu_ldl_mmu(env, dcb + 0x18, mmu_idx, GETPC());
+        env->npa_edel = cpu_ldl_mmu(env, dcb + 0x08, mmu_idx, GETPC());
+        /* Impdef parent service entry at 0x28 (not Spec entry field). */
+        env->npa_parent_exc = cpu_ldq_mmu(env, dcb + 0x28, mmu_idx, GETPC());
         if (ipa != 0 || ptb != 0) {
             riscv_cpu_set_mode(env, PRV_S, false);
         }

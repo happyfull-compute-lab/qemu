@@ -239,6 +239,7 @@ struct CPUArchState {
     target_ulong npa_edel;       /* 0=strict ascend, 1=self-exc */
     target_ulong npa_exc;        /* local exception entry */
     target_ulong npa_parent_pc;  /* parent resume after descend */
+    target_ulong npa_parent_exc; /* parent service/exception entry (ascend) */
     int          npa_life;       /* 0 FREE, 1 LIVE, 2 TERM */
     int          npa_cur;        /* current domain index or -1 */
     target_ulong npa_parent_dcb;

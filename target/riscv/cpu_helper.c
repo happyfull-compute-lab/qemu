@@ -2226,15 +2226,11 @@ void riscv_cpu_do_interrupt(CPUState *cs)
             if (npa_cause == RISCV_EXCP_U_ECALL ||
                 npa_cause == RISCV_EXCP_S_ECALL ||
                 npa_cause == RISCV_EXCP_M_ECALL) {
-                /* NPA ascend(SERVICE, x): child → parent service entry.
-                 * x = call ABI (SBI eid/fid/args). Parent vector is the
-                 * M-mode path below (mtvec / later npa parent exc). */
+                /* NPA ascend(SERVICE, x): parent vector is npa_parent_exc. */
                 env->npa_in_child = 0;
-            } else if (env->npa_edel && env->npa_exc) {
-                /* local exc entry (edel=1) */
-                env->pc = env->npa_exc;
-                return;
             }
+            /* edel=1: child local exc = stvec (RISC-V map). Handled on
+             * the S-mode path; do not jump without a trap frame. */
         }
     }
 
@@ -2535,10 +2531,15 @@ void riscv_cpu_do_interrupt(CPUState *cs)
          */
         if (nnmi_excep) {
             env->pc = env->rnmi_excpvec;
+        } else if (!async &&
+                   (cause == RISCV_EXCP_U_ECALL ||
+                    cause == RISCV_EXCP_S_ECALL ||
+                    cause == RISCV_EXCP_M_ECALL)) {
+            /* NPA ascend(SERVICE): parent service entry only (no mtvec). */
+            env->pc = env->npa_parent_exc;
         } else {
-            /* NPA: parent exception entry; fallback mtvec */
-            env->pc = env->npa_exc ? env->npa_exc :
-                      (env->mtvec ? env->mtvec : env->npa_parent_pc);
+            /* Root/parent hardware traps (timer IRQ, etc.): legacy mtvec. */
+            env->pc = env->mtvec;
         }
         riscv_cpu_set_mode(env, PRV_M, virt);
         src = env->mepc;

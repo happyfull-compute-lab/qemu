@@ -728,6 +728,7 @@ static void riscv_cpu_reset_hold(Object *obj, ResetType type)
     env->npa_edel = 0;
     env->npa_exc = 0;
     env->npa_parent_pc = 0;
+    env->npa_parent_exc = 0;
     env->npa_life = 0;
     env->npa_cur = -1;
     env->npa_parent_dcb = 0;
