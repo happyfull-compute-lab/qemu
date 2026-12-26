@@ -4132,6 +4132,10 @@ static RISCVException write_stvec(CPURISCVState *env, int csrno,
     /* bits [1:0] encode mode; 0 = direct, 1 = vectored, 2 >= reserved */
     if ((val & 3) < 2) {
         env->stvec = val;
+        /* NPA: edel=1 child local exc is mapped to stvec (RISC-V map). */
+        if (env->npa_edel) {
+            env->npa_exc = val;
+        }
     } else {
         qemu_log_mask(LOG_UNIMP, "CSR_STVEC: reserved mode not supported\n");
     }

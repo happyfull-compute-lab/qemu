@@ -2445,10 +2445,9 @@ void riscv_cpu_do_interrupt(CPUState *cs)
         env->stval = tval;
         env->htval = htval;
         env->htinst = tinst;
-        /* Child local vector: stvec (Linux). npa_exc is only used
-         * when edel=1 short-circuit above; parent ascend uses M path. */
-        env->pc = env->stvec ? env->stvec :
-                  (env->npa_exc ? env->npa_exc : env->npa_parent_pc);
+        /* Child local exc: edel=1 → npa_exc (mirrors stvec); else stvec. */
+        env->pc = (env->npa_edel && env->npa_exc) ? env->npa_exc :
+                  (env->stvec ? env->stvec : env->npa_parent_exc);
         riscv_cpu_set_mode(env, PRV_S, virt);
 
         src = env->sepc;
