@@ -796,61 +796,100 @@ done:
 
 #endif /* !CONFIG_USER_ONLY */
 
-/* NPA: descend = enter domain; ecall = ascend. Privilege from DCB. */
+/* NPA: DCB = domain control word (parent-created).
+ * descend = enter child and restore Context (built or saved).
+ * ascend  = child→parent CALL; child resume PC = after ascend. */
+
+static int npa_find_dom(CPURISCVState *env, target_ulong dcb)
+{
+    for (int i = 0; i < 8; i++) {
+        if (env->npa_dom[i].dcb == dcb && env->npa_dom[i].life) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int npa_alloc_dom(CPURISCVState *env, target_ulong dcb)
+{
+    int i = npa_find_dom(env, dcb);
+
+    if (i >= 0) {
+        return i;
+    }
+    for (i = 0; i < 8; i++) {
+        if (!env->npa_dom[i].life) {
+            env->npa_dom[i].dcb = dcb;
+            return i;
+        }
+    }
+    return -1;
+}
+
 target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
                                 target_ulong entry)
 {
-    if (env->npa_life == 2) {
+    int di = npa_find_dom(env, dcb);
+    target_ulong newpc;
+
+    if (di >= 0 && env->npa_dom[di].life == 2) {
         return env->pc; /* ETERM */
     }
-    /* enter child domain; parent Context resume saved as npa_parent_pc */
-    env->npa_parent_pc = env->pc;
-    target_ulong newpc;
-    if (env->npa_life == 0) {
-        env->npa_life = 1;
+    /* Context provenance: first = parent-built (entry); resume = saved. */
+    if (di < 0 || env->npa_dom[di].life == 0) {
+        di = npa_alloc_dom(env, dcb);
+        if (di < 0) {
+            return env->pc;
+        }
+        env->npa_dom[di].life = 1;
         newpc = entry;
     } else {
-        newpc = env->pc; /* resume */
+        newpc = env->npa_dom[di].saved_pc;
     }
+
+    /* Parent link (for CALL landing at parent.exc). */
+    env->npa_parent_dcb = env->npa_dcb;
     env->npa_dcb = dcb;
-    env->npa_entry = entry;
     env->npa_in_child = 1;
-    /* Privilege from DCB (Spec): tighter memory view → lower priv.
-     * ipa/ptb == 0 means INHERIT (same priv); nonzero means own view. */
+    env->npa_life = 1;
+
     {
         int mmu_idx = cpu_mmu_index(env_cpu(env), false);
         target_ulong ipa = cpu_ldl_mmu(env, dcb + 0x14, mmu_idx, GETPC());
         target_ulong ptb = cpu_ldl_mmu(env, dcb + 0x18, mmu_idx, GETPC());
+
         env->npa_edel = cpu_ldl_mmu(env, dcb + 0x08, mmu_idx, GETPC());
-        /* Impdef parent service entry at 0x28 (not Spec entry field). */
-        env->npa_parent_exc = cpu_ldq_mmu(env, dcb + 0x28, mmu_idx, GETPC());
+        /* Parent CALL/FAULT entry: Impdef 0x28 on the **parent** DCB. */
+        if (env->npa_parent_dcb) {
+            env->npa_parent_exc = cpu_ldq_mmu(env, env->npa_parent_dcb + 0x28,
+                                             mmu_idx, GETPC());
+        } else {
+            env->npa_parent_exc = cpu_ldq_mmu(env, dcb + 0x28,
+                                             mmu_idx, GETPC());
+        }
         if (ipa != 0 || ptb != 0) {
             riscv_cpu_set_mode(env, PRV_S, false);
         }
-        /* else INHERIT: keep current priv */
     }
     env->pc = newpc;
-    for (int i = 0; i < 8; i++) {
-        if (!env->npa_dom[i].life || env->npa_dom[i].dcb == dcb) {
-            env->npa_dom[i].dcb = dcb;
-            env->npa_dom[i].entry = entry;
-            env->npa_dom[i].life = env->npa_life;
-            env->npa_ndom++;
-            break;
-        }
-    }
     return newpc;
 }
 
 target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason)
 {
-    /* NPA ascend(reason, x): child → parent exception/service entry.
-     * reason: 0=SERVICE, 1=RESULT, 2=EXCEPTION, 3=EXIT.
-     * x is the ISA payload (SBI eid/fid/args); do not clobber a0.
-     * Exception raise is left to the caller (trans_ecall). */
+    /* Child→parent CALL. Save child resume Context (PC after this ecall
+     * is filled by do_interrupt). EXIT → TERM. Landing is npa_parent_exc. */
+    int di = npa_find_dom(env, env->npa_dcb);
+
     env->npa_in_child = 0;
-    if (reason == 3) { /* EXIT */
-        env->npa_life = 2;
+    if (di >= 0) {
+        env->npa_dom[di].saved_pc = env->npa_child_pc;
+        if (reason == 3) {
+            env->npa_dom[di].life = 2;
+            env->npa_life = 2;
+        } else {
+            env->npa_dom[di].life = 1;
+        }
     }
     return 0;
 }

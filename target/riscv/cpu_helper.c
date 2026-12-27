@@ -2226,11 +2226,19 @@ void riscv_cpu_do_interrupt(CPUState *cs)
             if (npa_cause == RISCV_EXCP_U_ECALL ||
                 npa_cause == RISCV_EXCP_S_ECALL ||
                 npa_cause == RISCV_EXCP_M_ECALL) {
-                /* NPA ascend(SERVICE, x): parent vector is npa_parent_exc. */
+                /* NPA CALL: ascend. Child resume PC is after this ecall. */
+                env->npa_child_pc = env->pc + 4;
                 env->npa_in_child = 0;
+                if (env->npa_dcb) {
+                    for (int i = 0; i < 8; i++) {
+                        if (env->npa_dom[i].dcb == env->npa_dcb &&
+                            env->npa_dom[i].life) {
+                            env->npa_dom[i].saved_pc = env->npa_child_pc;
+                            break;
+                        }
+                    }
+                }
             }
-            /* edel=1: child local exc = stvec (RISC-V map). Handled on
-             * the S-mode path; do not jump without a trap frame. */
         }
     }
 
@@ -2445,9 +2453,14 @@ void riscv_cpu_do_interrupt(CPUState *cs)
         env->stval = tval;
         env->htval = htval;
         env->htinst = tinst;
-        /* Child local exc: edel=1 → npa_exc (mirrors stvec); else stvec. */
-        env->pc = (env->npa_edel && env->npa_exc) ? env->npa_exc :
-                  (env->stvec ? env->stvec : env->npa_parent_exc);
+        /* FAULT: edel=1 → child exc; else CALL-style land in parent exc. */
+        if (env->npa_edel && env->npa_exc) {
+            env->pc = env->npa_exc;
+        } else if (env->npa_in_child && env->npa_parent_exc) {
+            env->pc = env->npa_parent_exc;
+        } else {
+            env->pc = env->stvec ? env->stvec : env->npa_parent_exc;
+        }
         riscv_cpu_set_mode(env, PRV_S, virt);
 
         src = env->sepc;

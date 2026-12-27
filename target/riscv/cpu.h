@@ -233,27 +233,22 @@ struct CPUArchState {
 
     target_ulong pc;
 
-    /* NPA: domain / deprivileged_call state */
-    target_ulong npa_dcb;        /* current domain DCB addr */
-    target_ulong npa_entry;      /* first entry arg (a1) */
+    /* NPA domain Context state (Spec: DCB ≠ Context ≠ ABI).
+     * CALL = ascend (child→parent); resume = descend restores Context. */
+    target_ulong npa_dcb;        /* current domain DCB */
+    target_ulong npa_parent_dcb; /* parent domain DCB */
+    target_ulong npa_child_pc;   /* child resume PC (after ascend) */
     target_ulong npa_edel;       /* 0=strict ascend, 1=self-exc */
-    target_ulong npa_exc;        /* local exception entry */
-    target_ulong npa_parent_pc;  /* parent resume after descend */
-    target_ulong npa_parent_exc; /* parent service/exception entry (ascend) */
-    int          npa_life;       /* 0 FREE, 1 LIVE, 2 TERM */
-    int          npa_cur;        /* current domain index or -1 */
-    target_ulong npa_parent_dcb;
+    target_ulong npa_exc;        /* child local FAULT entry */
+    target_ulong npa_parent_exc; /* parent CALL/FAULT entry */
+    int          npa_life;       /* 0 FREE, 1 LIVE, 2 TERM (current) */
     int          npa_in_child;
-    /* simple domain table for probe (root + children) */
+    /* per-DCB lifecycle for first/resume (Context provenance) */
     struct {
         target_ulong dcb;
-        target_ulong entry;
-        target_ulong edel;
-        target_ulong exc;
-        int life;
         target_ulong saved_pc;
+        int life;
     } npa_dom[8];
-    int npa_ndom;
 
     target_ulong load_res;
     target_ulong load_val;
