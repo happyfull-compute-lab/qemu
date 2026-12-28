@@ -724,14 +724,10 @@ static void riscv_cpu_reset_hold(Object *obj, ResetType type)
     env->pc = env->resetvec;
     /* NPA domain state */
     env->npa_dcb = 0;
-    env->npa_parent_dcb = 0;
-    env->npa_child_pc = 0;
     env->npa_edel = 0;
     env->npa_exc = 0;
-    env->npa_parent_exc = 0;
     env->npa_life = 0;
     env->npa_in_child = 0;
-    memset(env->npa_dom, 0, sizeof(env->npa_dom));
     env->bins = 0;
     env->two_stage_lookup = false;
 

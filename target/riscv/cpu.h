@@ -233,22 +233,14 @@ struct CPUArchState {
 
     target_ulong pc;
 
-    /* NPA domain Context state (Spec: DCB ≠ Context ≠ ABI).
-     * CALL = ascend (child→parent); resume = descend restores Context. */
-    target_ulong npa_dcb;        /* current domain DCB */
-    target_ulong npa_parent_dcb; /* parent domain DCB */
-    target_ulong npa_child_pc;   /* child resume PC (after ascend) */
-    target_ulong npa_edel;       /* 0=strict ascend, 1=self-exc */
-    target_ulong npa_exc;        /* child local FAULT entry */
-    target_ulong npa_parent_exc; /* parent CALL/FAULT entry */
-    int          npa_life;       /* 0 FREE, 1 LIVE, 2 TERM (current) */
+    /* Thin NPA (Spec): sole domain register is current_dcb.
+     * parent_dcb lives in the DCB (hw-filled on descend).
+     * pc/sp/lr/GPRs are ISA. No long Context blob. */
+    target_ulong npa_dcb;        /* current_dcb */
+    target_ulong npa_edel;       /* cache of current DCB edel */
+    target_ulong npa_exc;        /* cache of current DCB local FAULT entry */
+    int          npa_life;       /* 0 FREE, 1 LIVE, 2 TERM */
     int          npa_in_child;
-    /* per-DCB lifecycle for first/resume (Context provenance) */
-    struct {
-        target_ulong dcb;
-        target_ulong saved_pc;
-        int life;
-    } npa_dom[8];
 
     target_ulong load_res;
     target_ulong load_val;

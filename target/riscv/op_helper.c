@@ -26,6 +26,7 @@
 #include "accel/tcg/probe.h"
 #include "exec/helper-proto.h"
 #include "exec/tlb-flags.h"
+#include "system/memory.h"
 #include "trace.h"
 
 #ifndef CONFIG_USER_ONLY
@@ -796,100 +797,70 @@ done:
 
 #endif /* !CONFIG_USER_ONLY */
 
-/* NPA: DCB = domain control word (parent-created).
- * descend = enter child and restore Context (built or saved).
- * ascend  = child→parent CALL; child resume PC = after ascend. */
-
-static int npa_find_dom(CPURISCVState *env, target_ulong dcb)
-{
-    for (int i = 0; i < 8; i++) {
-        if (env->npa_dom[i].dcb == dcb && env->npa_dom[i].life) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-static int npa_alloc_dom(CPURISCVState *env, target_ulong dcb)
-{
-    int i = npa_find_dom(env, dcb);
-
-    if (i >= 0) {
-        return i;
-    }
-    for (i = 0; i < 8; i++) {
-        if (!env->npa_dom[i].life) {
-            env->npa_dom[i].dcb = dcb;
-            return i;
-        }
-    }
-    return -1;
-}
+/* Thin NPA: current_dcb only; parent_dcb in DCB; ISA owns pc/sp/lr.
+ * DCB Impdef (XLEN): 0x28 parent_dcb (hw), 0x30 exc (CALL/FAULT entry). */
+#define NPA_DCB_OFF_EDEL   0x08
+#define NPA_DCB_OFF_IPA    0x14
+#define NPA_DCB_OFF_PTB    0x18
+#define NPA_DCB_OFF_PARENT 0x28
+#define NPA_DCB_OFF_EXC    0x30
 
 target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
                                 target_ulong entry)
 {
-    int di = npa_find_dom(env, dcb);
-    target_ulong newpc;
+    CPUState *cs = env_cpu(env);
 
-    if (di >= 0 && env->npa_dom[di].life == 2) {
-        return env->pc; /* ETERM */
+    if (env->npa_life == 2) {
+        return env->pc;
     }
-    /* Context provenance: first = parent-built (entry); resume = saved. */
-    if (di < 0 || env->npa_dom[di].life == 0) {
-        di = npa_alloc_dom(env, dcb);
-        if (di < 0) {
-            return env->pc;
-        }
-        env->npa_dom[di].life = 1;
-        newpc = entry;
-    } else {
-        newpc = env->npa_dom[di].saved_pc;
-    }
-
-    /* Parent link (for CALL landing at parent.exc). */
-    env->npa_parent_dcb = env->npa_dcb;
+    /* DCB is hardware metadata: PA access, not child VA (satp). */
+    stq_phys(cs->as, dcb + NPA_DCB_OFF_PARENT, env->npa_dcb);
     env->npa_dcb = dcb;
     env->npa_in_child = 1;
     env->npa_life = 1;
 
+    env->npa_edel = ldl_phys(cs->as, dcb + NPA_DCB_OFF_EDEL);
+    env->npa_exc = ldq_phys(cs->as, dcb + NPA_DCB_OFF_EXC);
     {
-        int mmu_idx = cpu_mmu_index(env_cpu(env), false);
-        target_ulong ipa = cpu_ldl_mmu(env, dcb + 0x14, mmu_idx, GETPC());
-        target_ulong ptb = cpu_ldl_mmu(env, dcb + 0x18, mmu_idx, GETPC());
+        target_ulong ipa = ldl_phys(cs->as, dcb + NPA_DCB_OFF_IPA);
+        target_ulong ptb = ldl_phys(cs->as, dcb + NPA_DCB_OFF_PTB);
 
-        env->npa_edel = cpu_ldl_mmu(env, dcb + 0x08, mmu_idx, GETPC());
-        /* Parent CALL/FAULT entry: Impdef 0x28 on the **parent** DCB. */
-        if (env->npa_parent_dcb) {
-            env->npa_parent_exc = cpu_ldq_mmu(env, env->npa_parent_dcb + 0x28,
-                                             mmu_idx, GETPC());
-        } else {
-            env->npa_parent_exc = cpu_ldq_mmu(env, dcb + 0x28,
-                                             mmu_idx, GETPC());
-        }
         if (ipa != 0 || ptb != 0) {
             riscv_cpu_set_mode(env, PRV_S, false);
         }
     }
-    env->pc = newpc;
-    return newpc;
+    /* entry != 0: first enter, pc = entry (ISA).
+     * entry == 0: domain-only switch; skip this DESCEND and continue
+     * at the next ISA instruction (mret path). */
+    if (entry) {
+        env->pc = entry;
+    } else {
+        env->pc = env->pc + 4;
+    }
+    return env->pc;
 }
 
 target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason)
 {
-    /* Child→parent CALL. Save child resume Context (PC after this ecall
-     * is filled by do_interrupt). EXIT → TERM. Landing is npa_parent_exc. */
-    int di = npa_find_dom(env, env->npa_dcb);
+    CPUState *cs = env_cpu(env);
+    target_ulong dcb = env->npa_dcb;
+    target_ulong parent, exc;
 
-    env->npa_in_child = 0;
-    if (di >= 0) {
-        env->npa_dom[di].saved_pc = env->npa_child_pc;
-        if (reason == 3) {
-            env->npa_dom[di].life = 2;
-            env->npa_life = 2;
-        } else {
-            env->npa_dom[di].life = 1;
-        }
+    if (reason == 3) {
+        env->npa_life = 2;
     }
-    return 0;
+    if (!dcb) {
+        return env->pc;
+    }
+    parent = ldq_phys(cs->as, dcb + NPA_DCB_OFF_PARENT);
+    if (!parent) {
+        return env->pc;
+    }
+    /* Land at parent.exc. current_dcb stays the caller domain so the
+     * ISA return (mret) resumes the child without a resume descend. */
+    exc = ldq_phys(cs->as, parent + NPA_DCB_OFF_EXC);
+    if (exc) {
+        env->pc = exc;
+    }
+    return env->pc;
 }

@@ -38,6 +38,8 @@
 #include "pmp.h"
 #include "qemu/plugin.h"
 
+target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason);
+
 int riscv_env_mmu_index(CPURISCVState *env, bool ifetch)
 {
 #ifdef CONFIG_USER_ONLY
@@ -2226,18 +2228,7 @@ void riscv_cpu_do_interrupt(CPUState *cs)
             if (npa_cause == RISCV_EXCP_U_ECALL ||
                 npa_cause == RISCV_EXCP_S_ECALL ||
                 npa_cause == RISCV_EXCP_M_ECALL) {
-                /* NPA CALL: ascend. Child resume PC is after this ecall. */
-                env->npa_child_pc = env->pc + 4;
-                env->npa_in_child = 0;
-                if (env->npa_dcb) {
-                    for (int i = 0; i < 8; i++) {
-                        if (env->npa_dom[i].dcb == env->npa_dcb &&
-                            env->npa_dom[i].life) {
-                            env->npa_dom[i].saved_pc = env->npa_child_pc;
-                            break;
-                        }
-                    }
-                }
+                /* NPA CALL: handled after mepc save (M path). */
             }
         }
     }
@@ -2453,13 +2444,14 @@ void riscv_cpu_do_interrupt(CPUState *cs)
         env->stval = tval;
         env->htval = htval;
         env->htinst = tinst;
-        /* FAULT: edel=1 → child exc; else CALL-style land in parent exc. */
-        if (env->npa_edel && env->npa_exc) {
-            env->pc = env->npa_exc;
-        } else if (env->npa_in_child && env->npa_parent_exc) {
-            env->pc = env->npa_parent_exc;
+        /* FAULT: edel=1 → child exc or stvec; else parent.exc chain. */
+        if (env->npa_edel) {
+            env->pc = env->npa_exc ? env->npa_exc :
+                      (env->stvec ? env->stvec : env->mtvec);
+        } else if (env->npa_in_child) {
+            helper_npa_ascend(env, 2);
         } else {
-            env->pc = env->stvec ? env->stvec : env->npa_parent_exc;
+            env->pc = env->stvec ? env->stvec : env->npa_exc;
         }
         riscv_cpu_set_mode(env, PRV_S, virt);
 
@@ -2547,10 +2539,9 @@ void riscv_cpu_do_interrupt(CPUState *cs)
                    (cause == RISCV_EXCP_U_ECALL ||
                     cause == RISCV_EXCP_S_ECALL ||
                     cause == RISCV_EXCP_M_ECALL)) {
-            /* NPA ascend(SERVICE): parent service entry only (no mtvec). */
-            env->pc = env->npa_parent_exc;
+            /* NPA CALL: walk parent_dcb after mepc already saved. */
+            env->pc = helper_npa_ascend(env, 0);
         } else {
-            /* Root/parent hardware traps (timer IRQ, etc.): legacy mtvec. */
             env->pc = env->mtvec;
         }
         riscv_cpu_set_mode(env, PRV_M, virt);
