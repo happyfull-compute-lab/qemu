@@ -236,10 +236,13 @@ struct CPUArchState {
     /* Thin NPA (Spec): sole domain register is current_dcb.
      * parent_dcb lives in the DCB (hw-filled on descend).
      * pc/sp/lr/GPRs are ISA. No long Context blob. */
-    target_ulong npa_dcb;        /* current_dcb */
-    target_ulong npa_edel;       /* cache of current DCB edel */
-    target_ulong npa_exc;        /* cache of current DCB local FAULT entry */
-    int          npa_life;       /* 0 FREE, 1 LIVE, 2 TERM */
+    target_ulong npa_dcb;        /* current_dcb = executing domain */
+    target_ulong npa_edel;
+    target_ulong npa_exc;
+    target_ulong npa_ret_pc;     /* CALL/IRQ return pc */
+    target_ulong npa_ret_dcb;    /* caller_dcb for ret */
+    int          npa_ret_priv;   /* privilege to restore on ret */
+    int          npa_life;
     int          npa_in_child;
 
     target_ulong load_res;

@@ -1298,6 +1298,16 @@ static void decode_opc(CPURISCVState *env, DisasContext *ctx)
             ctx->base.is_jmp = DISAS_NORETURN;
             return;
         }
+        /* NPA RET: custom-0 funct3=1 — return to caller domain */
+        if ((opcode & 0x7f) == 0x0b && ((opcode >> 12) & 7) == 1) {
+            decode_save_opc(ctx, 0);
+            translator_io_start(&ctx->base);
+            gen_update_pc(ctx, 0);
+            gen_helper_npa_ret(cpu_pc, tcg_env);
+            exit_tb(ctx);
+            ctx->base.is_jmp = DISAS_NORETURN;
+            return;
+        }
 
         for (guint i = 0; i < ctx->decoders->len; ++i) {
             riscv_cpu_decode_fn func = g_ptr_array_index(ctx->decoders, i);

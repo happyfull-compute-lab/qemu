@@ -856,11 +856,25 @@ target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason)
     if (!parent) {
         return env->pc;
     }
-    /* Land at parent.exc. current_dcb stays the caller domain so the
-     * ISA return (mret) resumes the child without a resume descend. */
+    /* CALL frame: caller_dcb; return_pc set by do_interrupt. */
+    env->npa_ret_dcb = dcb;
+    /* current_dcb = owner of parent.exc (executing domain). */
+    env->npa_dcb = parent;
     exc = ldq_phys(cs->as, parent + NPA_DCB_OFF_EXC);
     if (exc) {
         env->pc = exc;
     }
+    return env->pc;
+}
+
+target_ulong helper_npa_ret(CPURISCVState *env)
+{
+    /* CALL/IRQ ret: return_pc + caller_dcb + privilege (no mret). */
+    env->npa_dcb = env->npa_ret_dcb;
+    env->npa_in_child = 1;
+    if (env->npa_ret_pc) {
+        env->pc = env->npa_ret_pc;
+    }
+    riscv_cpu_set_mode(env, env->npa_ret_priv, false);
     return env->pc;
 }

@@ -2219,6 +2219,11 @@ void riscv_cpu_do_interrupt(CPUState *cs)
     RISCVCPU *cpu = RISCV_CPU(cs);
     CPURISCVState *env = &cpu->env;
 
+    /* NPA: default CALL/IRQ ret frame = interrupted pc + current dcb. */
+    env->npa_ret_pc = env->pc;
+    env->npa_ret_dcb = env->npa_dcb;
+    env->npa_ret_priv = env->priv;
+
     /* NPA domain routing (NPA_RISCV_MAP): no M/S/U medeleg.
      * ecall == ascend; sync exception -> exc or parent entry. */
     {
@@ -2539,7 +2544,8 @@ void riscv_cpu_do_interrupt(CPUState *cs)
                    (cause == RISCV_EXCP_U_ECALL ||
                     cause == RISCV_EXCP_S_ECALL ||
                     cause == RISCV_EXCP_M_ECALL)) {
-            /* NPA CALL: walk parent_dcb after mepc already saved. */
+            /* NPA CALL: return_pc is after ecall; then parent.exc. */
+            env->npa_ret_pc = env->pc + 4;
             env->pc = helper_npa_ascend(env, 0);
         } else {
             env->pc = env->mtvec;

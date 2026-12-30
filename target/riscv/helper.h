@@ -2,6 +2,7 @@
 DEF_HELPER_2(raise_exception, noreturn, env, i32)
 DEF_HELPER_3(npa_descend, tl, env, tl, tl)
 DEF_HELPER_2(npa_ascend, tl, env, tl)
+DEF_HELPER_1(npa_ret, tl, env)
 
 /* Floating Point - rounding mode */
 DEF_HELPER_FLAGS_2(set_rounding_mode, TCG_CALL_NO_WG, void, env, i32)
