@@ -804,17 +804,23 @@ done:
 #define NPA_DCB_OFF_PTB    0x18
 #define NPA_DCB_OFF_PARENT 0x28
 #define NPA_DCB_OFF_EXC    0x30
+#define NPA_DCB_OFF_CTX_PC 0x38  /* CONTEXT.pc (entry or resume_pc) */
 
 target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
                                 target_ulong entry)
 {
     CPUState *cs = env_cpu(env);
+    target_ulong pc;
 
     if (env->npa_life == 2) {
         return env->pc;
     }
-    /* DCB is hardware metadata: PA access, not child VA (satp). */
+    /* Domain object: DCB + CONTEXT. PA access (not child VA). */
     stq_phys(cs->as, dcb + NPA_DCB_OFF_PARENT, env->npa_dcb);
+    /* Optional override: write first entry into CONTEXT.pc. */
+    if (entry) {
+        stq_phys(cs->as, dcb + NPA_DCB_OFF_CTX_PC, entry);
+    }
     env->npa_dcb = dcb;
     env->npa_in_child = 1;
     env->npa_life = 1;
@@ -829,12 +835,11 @@ target_ulong helper_npa_descend(CPURISCVState *env, target_ulong dcb,
             riscv_cpu_set_mode(env, PRV_S, false);
         }
     }
-    /* entry != 0: first enter, pc = entry (ISA).
-     * entry == 0: domain-only switch; skip this DESCEND and continue
-     * at the next ISA instruction (mret path). */
-    if (entry) {
-        env->pc = entry;
-    } else {
+    /* enter: always run CONTEXT.pc of the target domain. */
+    pc = ldq_phys(cs->as, dcb + NPA_DCB_OFF_CTX_PC);
+    if (pc) {
+        env->pc = pc;
+    } else if (!entry) {
         env->pc = env->pc + 4;
     }
     return env->pc;
@@ -856,9 +861,9 @@ target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason)
     if (!parent) {
         return env->pc;
     }
-    /* CALL frame: caller_dcb; return_pc set by do_interrupt. */
+    /* CALL: resume_pc into caller CONTEXT; ret = enter(caller). */
     env->npa_ret_dcb = dcb;
-    /* current_dcb = owner of parent.exc (executing domain). */
+    stq_phys(cs->as, dcb + NPA_DCB_OFF_CTX_PC, env->npa_ret_pc);
     env->npa_dcb = parent;
     exc = ldq_phys(cs->as, parent + NPA_DCB_OFF_EXC);
     if (exc) {
@@ -869,11 +874,20 @@ target_ulong helper_npa_ascend(CPURISCVState *env, target_ulong reason)
 
 target_ulong helper_npa_ret(CPURISCVState *env)
 {
-    /* CALL/IRQ ret: return_pc + caller_dcb + privilege (no mret). */
-    env->npa_dcb = env->npa_ret_dcb;
+    /* ret = enter(caller_dcb): pc from that domain CONTEXT. */
+    CPUState *cs = env_cpu(env);
+    target_ulong dcb = env->npa_ret_dcb;
+    target_ulong pc;
+
+    env->npa_dcb = dcb;
     env->npa_in_child = 1;
-    if (env->npa_ret_pc) {
-        env->pc = env->npa_ret_pc;
+    if (dcb) {
+        pc = ldq_phys(cs->as, dcb + NPA_DCB_OFF_CTX_PC);
+        if (pc) {
+            env->pc = pc;
+        }
+        env->npa_edel = ldl_phys(cs->as, dcb + NPA_DCB_OFF_EDEL);
+        env->npa_exc = ldq_phys(cs->as, dcb + NPA_DCB_OFF_EXC);
     }
     riscv_cpu_set_mode(env, env->npa_ret_priv, false);
     return env->pc;

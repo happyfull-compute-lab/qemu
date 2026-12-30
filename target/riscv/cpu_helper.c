@@ -2223,6 +2223,10 @@ void riscv_cpu_do_interrupt(CPUState *cs)
     env->npa_ret_pc = env->pc;
     env->npa_ret_dcb = env->npa_dcb;
     env->npa_ret_priv = env->priv;
+    /* CONTEXT.resume_pc of the interrupted domain (FAULT/IRQ/CALL). */
+    if (env->npa_dcb) {
+        stq_phys(cs->as, env->npa_dcb + 0x38, env->npa_ret_pc);
+    }
 
     /* NPA domain routing (NPA_RISCV_MAP): no M/S/U medeleg.
      * ecall == ascend; sync exception -> exc or parent entry. */
